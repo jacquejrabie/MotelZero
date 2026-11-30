@@ -26,9 +26,19 @@
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Special+Elite&family=Yellowtail&display=swap" rel="stylesheet">
+<link rel="preload" href="assets/fonts/bebas-neue-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/special-elite-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/yellowtail-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/courier-prime-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/courier-prime-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  @font-face { font-family:'Bebas Neue'; font-display:swap; src:url(assets/fonts/bebas-neue-latin-400-normal.woff2) format('woff2'); }
+  @font-face { font-family:'Special Elite'; font-display:swap; src:url(assets/fonts/special-elite-latin-400-normal.woff2) format('woff2'); }
+  @font-face { font-family:'Yellowtail'; font-display:swap; src:url(assets/fonts/yellowtail-latin-400-normal.woff2) format('woff2'); }
+  @font-face { font-family:'Courier Prime'; font-weight:400; font-display:swap; src:url(assets/fonts/courier-prime-latin-400-normal.woff2) format('woff2'); }
+  @font-face { font-family:'Courier Prime'; font-weight:700; font-display:swap; src:url(assets/fonts/courier-prime-latin-700-normal.woff2) format('woff2'); }
+  @font-face { font-family:'Courier Prime'; font-style:italic; font-weight:400; font-display:swap; src:url(assets/fonts/courier-prime-latin-400-italic.woff2) format('woff2'); }
+</style>
 <style>
   :root { --sans:'Helvetica Neue', Helvetica, Arial, sans-serif; --paper:#efe6cf; --ink:#2a2420; --red:#a3262e; --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px); --safe-l:env(safe-area-inset-left,0px); --safe-r:env(safe-area-inset-right,0px); }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -43,11 +53,11 @@
   #loadbox { display:flex; flex-direction:column; align-items:center; opacity:0; transition:opacity .3s ease; }
   #loader.on #loadbox { opacity:1; }
   #loader.tap { cursor:pointer; }
-  #loader.wait #loadbox { visibility:hidden; }
+  #loader.tap #loadbox { animation:loadin .3s .5s both; }
+  @keyframes loadin { from { opacity:0; } to { opacity:1; } }
   #loader.tap #loadtrack { visibility:hidden; }
-  #loader.tap #loadbar, #loader.go #loadbar { transition:none; }
   #loadtrack { align-self:stretch; height:2px; background:rgba(169,184,255,.14); overflow:hidden; }
-  #loadbar { height:100%; width:100%; background:#a9b8ff; box-shadow:0 0 8px rgba(110,130,255,.8); transform:scaleX(0); transform-origin:left; transition:transform .5s ease; }
+  #loadbar { height:100%; width:100%; background:#a9b8ff; box-shadow:0 0 8px rgba(110,130,255,.8); transform:scaleX(0); transform-origin:left; will-change:transform; }
   #loadcap { font:600 clamp(10px, 1vw, 13px)/1 var(--sans); letter-spacing:.26em; padding-left:.26em; text-transform:uppercase; color:#b99bff; white-space:nowrap; margin-top:16px; text-shadow:0 0 8px rgba(160,110,255,.75), 0 0 20px rgba(140,80,255,.4); }
 
   /* intro */
@@ -221,6 +231,17 @@
   }
 </style>
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js">
+<link rel="modulepreload" href="main.js">
+<link rel="modulepreload" href="kit.js">
+<link rel="modulepreload" href="motel.js">
+<link rel="modulepreload" href="rooms.js">
+<link rel="modulepreload" href="space.js">
+<link rel="modulepreload" href="audio.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/geometries/RoundedBoxGeometry.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js">
 </head>
 <body>
 <canvas id="c" aria-label="Motel Zero, a motel on an asteroid"></canvas>
@@ -229,23 +250,39 @@
 
 <div id="loader"><div id="loadbox"><div id="loadtrack"><div id="loadbar"></div></div><div id="loadcap">loading planetary simulation</div></div></div>
 <script>
+  // The loading screen runs from here, so it works from the first moment, before the big scripts have arrived. main.js reports in through window.MZL
   (function () {
-    var l = document.getElementById('loader'), n = document.getElementById('loadbar'), on = function () { l.classList.add('on'); };
-    // iPhones start on "tap to load": the tap lets them ask for motion access here, over the dark screen, instead of over the menu. Loading runs underneath the whole time.
-    // Phones that don't need asking (Android), or iPhones that already said yes, skip the tap
-    var D = window.DeviceOrientationEvent, cap = document.getElementById('loadcap');
+    var l = document.getElementById('loader'), bar = document.getElementById('loadbar'), cap = document.getElementById('loadcap'), D = window.DeviceOrientationEvent;
+    var S = window.MZL = { to: 0.05, tap: false, need: false, fin: false, cb: null };
+    // the bar's movement is handed to the browser's compositor, so it keeps gliding while the page is busy building
+    function glide(v, s) { bar.style.transition = s ? 'transform ' + s + 's cubic-bezier(.3,.55,.35,1)' : 'none'; bar.style.transform = 'scaleX(' + v + ')'; }
+    function done() { if (S.asking) { S.pend = true; return; } var f = S.cb; S.cb = null; if (f) f(); }
+    function finish(s) { glide(1, s); setTimeout(done, s * 1000 + 120); }
+    // main.js: loading has reached p and is on its way to `to`
+    S.set = function (p, to) { S.to = Math.max(p, to || p); if (!S.tap && !S.fin) glide(S.to, 2.4); };
+    // main.js: everything is loaded. cb runs once the bar has filled (on iPhones, once the screen has been tapped too)
+    S.end = function (cb) { S.fin = true; S.cb = cb; if (!S.tap) finish(0.35); };
+    function grant() { S.granted = true; if (S.ongrant) S.ongrant(); }
+    // from "tap to load" to the bar. If everything finished loading while it waited, the bar fills over a second and a half, for show
+    function start() { if (!S.tap) return; S.tap = false; S.kick = true; l.classList.remove('tap'); cap.textContent = 'loading planetary simulation'; glide(0, 0); bar.offsetWidth; if (S.fin) finish(1.5); else glide(S.to, 1.2); }
+    // iPhones only hand out motion access from a tap, so they start on "tap to load" and are asked here, over the dark screen, not later over the menu.
+    // Phones that don't need asking (Android), and iPhones that already said yes, go straight to the bar
     if (matchMedia('(pointer: coarse)').matches && !/[?&](fast|auto)\b/.test(location.search) && D && typeof D.requestPermission === 'function') {
-      l.classList.add('tap', 'wait'); cap.textContent = 'tap to load';
-      var ok = function () { if (!l.classList.contains('tap')) return; l.classList.remove('tap'); cap.textContent = 'loading planetary simulation'; l.dispatchEvent(new Event('gyrook')); };
-      addEventListener('deviceorientation', function h(e) { if (e.beta != null) { removeEventListener('deviceorientation', h); ok(); } });
-      try { D.requestPermission().then(function (r) { if (r === 'granted') ok(); }, function () {}); } catch (e) {}
-      // a moment to find out before anything shows, so "tap to load" doesn't flash up and vanish
-      setTimeout(function () { l.classList.remove('wait'); }, 500);
-    }
-    // show it once the fonts are in, so nothing changes shape mid-load
-    try { document.fonts.load("1em 'Bebas Neue'").then(on, on); } catch (e) { on(); } setTimeout(on, 800);
-    // the first sliver is the scripts arriving; main.js fills the rest
-    try { var k = 0; new PerformanceObserver(function (list) { list.getEntries().forEach(function (e) { if (/\.js(\?|$)/.test(e.name) && k < 7 && !l.classList.contains('tap')) { k++; var c = parseFloat((n.style.transform.match(/[\d.]+/) || [0])[0]); if (c < k / 100) n.style.transform = 'scaleX(' + k / 100 + ')'; } }); }).observe({ type: 'resource', buffered: true }); } catch (e) {}
+      S.need = S.tap = true; l.classList.add('tap'); cap.textContent = 'tap to load';
+      l.addEventListener('click', function () {
+        if (!S.tap) return;
+        // the loading screen stays up until the question is answered (or 15 seconds pass), so the motel never appears behind the pop-up
+        var answered = function () { if (!S.asking) return; S.asking = false; if (S.pend) { S.pend = false; done(); } };
+        S.asking = true; setTimeout(answered, 15000);
+        try { D.requestPermission().then(function (r) { if (r === 'granted') grant(); answered(); }, function () { S.failed = true; answered(); }); } catch (e) { S.failed = true; answered(); }
+        start();
+      });
+      var yes = function () { if (S.tap) { grant(); start(); } };
+      addEventListener('deviceorientation', function h(e) { if (e.beta != null) { removeEventListener('deviceorientation', h); yes(); } });
+      try { D.requestPermission().then(function (r) { if (r === 'granted') yes(); }, function () {}); } catch (e) {}
+      // ("tap to load" waits half a second before fading in, see the styles: time to find that out, so it doesn't flash up and vanish)
+    } else glide(S.to, 3);
+    l.classList.add('on');
   })();
 </script>
 

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TOUCH, LOW, seed, R, rnd, pick, clamp, lerp, ease, easeOut, setAniso, basic, glow, cnv, toTex, glowTex, LOOK, VIDEO as VIDEO_LOOK, VPOOL, DEBUG } from './kit.js';
+import { TOUCH, LOW, seed, seedAt, R, rnd, pick, clamp, lerp, ease, easeOut, setAniso, basic, glow, cnv, toTex, glowTex, LOOK, VIDEO as VIDEO_LOOK, VPOOL, DEBUG } from './kit.js';
 import { buildSpace, RAMP, RWY } from './space.js';
 import { buildMotel, makeCar } from './motel.js';
 import { buildLobby, buildHyodo, buildFreddie, buildAlien, buildFmk, buildKur, buildOrchid, buildHall, buildCasino, buildParking, WHEEL, REDS } from './rooms.js';
@@ -198,7 +198,9 @@ const cam = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42 };
 let pan = 0, panTarget = 0; const mouse = new THREE.Vector2();
 const gyro = { on: false, x: 0, y: 0, tx: 0, ty: 0, b0: null, g0: null };
 function onTilt(e) { if (e.beta == null) return; if (gyro.b0 == null) { gyro.b0 = e.beta; gyro.g0 = e.gamma; } gyro.on = true; gyro.tx = clamp((e.gamma - gyro.g0) / 22, -1, 1); gyro.ty = clamp(-(e.beta - gyro.b0) / 22, -1, 1); }
-function gyroAsk() { if (!TOUCH || gyro.asked) return; gyro.asked = true; const D = window.DeviceOrientationEvent; if (!D) return; if (typeof D.requestPermission === 'function') D.requestPermission().then((r) => { if (r === 'granted') addEventListener('deviceorientation', onTilt); }).catch(() => {}); else addEventListener('deviceorientation', onTilt); }
+// iPhones are asked on the loading screen (index.html); when they say yes there, start listening. Asking again at check-in is only the fallback, if that request never went through
+if (window.MZL) { MZL.ongrant = () => { removeEventListener('deviceorientation', onTilt); addEventListener('deviceorientation', onTilt); }; if (MZL.granted) MZL.ongrant(); }
+function gyroAsk() { if (!TOUCH || gyro.asked) return; if (window.MZL?.need && !MZL.failed) return; gyro.asked = true; const D = window.DeviceOrientationEvent; if (!D) return; if (typeof D.requestPermission === 'function') D.requestPermission().then((r) => { if (r === 'granted') addEventListener('deviceorientation', onTilt); }).catch(() => {}); else addEventListener('deviceorientation', onTilt); }
 const tweens = [];
 function tween(dur, fn, e = ease) { return new Promise((res) => tweens.push({ t: 0, dur, fn, e, res })); }
 function runTweens(dt) { for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i]; tw.t += dt; const k = Math.min(1, tw.t / tw.dur); tw.fn(tw.e(k), k); if (k >= 1) { tweens.splice(i, 1); tw.res(); } } }
@@ -471,25 +473,29 @@ async function czSpin() {
 }
 
 /* ---------------- lobby postcard: a real render of the place, printed like a souvenir ---------------- */
+// The lobby's postcard is a real picture of the motel. The card is handed out blank (the lobby is built before the exterior's shaders are in) and developed later.
+// The picture is taken on the screen canvas itself, under the loading screen, and copied off it: drawn that way it uses the shaders the exterior already has, where a buffer of its own would need a second set
 function makePostcard() {
-  const W = 640, H = 430, rt = new THREE.WebGLRenderTarget(W, H, { samples: 4 }), pc = new THREE.PerspectiveCamera(34, W / H, 0.5, 8000);
+  const W = 640, H = 430, B = 30, [c, g] = cnv(W + B * 2, H + B * 2 + 80), pc = new THREE.PerspectiveCamera(34, W / H, 0.5, 8000);
   pc.position.set(26, 15, 44); pc.lookAt(-3, 6.5, -2);
-  const r0 = world.rotation.y, il = introLights.map((o) => o.l.intensity), mo = bigMoon.material.opacity, ho = moonHalo.material.opacity;
-  world.rotation.y = 0; introLights.forEach((o) => (o.l.intensity = o.base ?? 0)); bigMoon.material.opacity = 1; moonHalo.material.opacity = 1; world.updateMatrixWorld(true);
-  renderer.setRenderTarget(rt); renderer.render(ext, pc); renderer.setRenderTarget(null);
-  world.rotation.y = r0; introLights.forEach((o, i) => (o.l.intensity = il[i])); bigMoon.material.opacity = mo; moonHalo.material.opacity = ho;
-  const px = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); rt.dispose();
-  const B = 30, [c, g] = cnv(W + B * 2, H + B * 2 + 80), im = g.createImageData(W, H), d = im.data;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const si = ((H - 1 - y) * W + x) * 4, di = (y * W + x) * 4;
-    for (let ch = 0; ch < 3; ch++) { const v = (px[si + ch] / 255) * 1.35, a = (v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14); d[di + ch] = Math.pow(clamp(a, 0, 1), 1 / 2.2) * 255 * 0.9 + [22, 16, 8][ch]; }
-    d[di + 3] = 255;
-  }
-  g.fillStyle = '#efe6cf'; g.fillRect(0, 0, c.width, c.height); g.putImageData(im, B, B);
-  g.fillStyle = '#7a2a3a'; g.font = '46px "Yellowtail"'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Greetings from Motel Zero', c.width / 2, H + B + 42);
-  g.fillStyle = 'rgba(40,30,20,.6)'; g.font = 'bold 13px "Courier Prime"'; g.fillText('THE ASTEROID · VACANCY ALWAYS', c.width / 2, H + B + 82);
-  for (let i = 0; i < 6; i++) { g.fillStyle = `rgba(120,90,50,${0.03 + Math.random() * 0.05})`; g.beginPath(); g.arc(Math.random() * c.width, Math.random() * c.height, 30 + Math.random() * 120, 0, 7); g.fill(); }
-  return toTex(c);
+  g.fillStyle = '#efe6cf'; g.fillRect(0, 0, c.width, c.height);
+  const tex = toTex(c);
+  tex.develop = () => {
+    const el = renderer.domElement, k = Math.min(el.width / W, el.height / H, 2), vw = Math.floor(W * k), vh = Math.floor(H * k), prx = renderer.getPixelRatio();
+    const r0 = world.rotation.y, il = introLights.map((o) => o.l.intensity), mo = bigMoon.material.opacity, ho = moonHalo.material.opacity, ex = renderer.toneMappingExposure, vp = renderer.getViewport(new THREE.Vector4()), lv = introLogo.visible;
+    world.rotation.y = 0; introLights.forEach((o) => (o.l.intensity = o.base ?? 0)); bigMoon.material.opacity = 1; moonHalo.material.opacity = 1; introLogo.visible = false; world.updateMatrixWorld(true);
+    renderer.toneMappingExposure = 1.35; renderer.setViewport(0, 0, vw / prx, vh / prx);
+    try { renderer.render(ext, pc); g.imageSmoothingQuality = 'high'; g.drawImage(el, 0, el.height - vh, vw, vh, B, B, W, H); }
+    finally { renderer.setViewport(vp); renderer.toneMappingExposure = ex; world.rotation.y = r0; introLights.forEach((o, i) => (o.l.intensity = il[i])); bigMoon.material.opacity = mo; moonHalo.material.opacity = ho; introLogo.visible = lv; world.updateMatrixWorld(true); }
+    // a slightly faded print
+    const im = g.getImageData(B, B, W, H), d = im.data, lut = [22, 16, 8].map((t) => Uint8ClampedArray.from({ length: 256 }, (_, v) => Math.pow(v / 255, 0.84) * 255 * 0.9 + t));
+    for (let i = 0; i < d.length; i += 4) { d[i] = lut[0][d[i]]; d[i + 1] = lut[1][d[i + 1]]; d[i + 2] = lut[2][d[i + 2]]; d[i + 3] = 255; } g.putImageData(im, B, B);
+    g.fillStyle = '#7a2a3a'; g.font = '46px "Yellowtail"'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Greetings from Motel Zero', c.width / 2, H + B + 42);
+    g.fillStyle = 'rgba(40,30,20,.6)'; g.font = 'bold 13px "Courier Prime"'; g.fillText('THE ASTEROID · VACANCY ALWAYS', c.width / 2, H + B + 82);
+    for (let i = 0; i < 6; i++) { g.fillStyle = `rgba(120,90,50,${0.03 + Math.random() * 0.05})`; g.beginPath(); g.arc(Math.random() * c.width, Math.random() * c.height, 30 + Math.random() * 120, 0, 7); g.fill(); }
+    tex.needsUpdate = true;
+  };
+  return tex;
 }
 
 /* ---------------- input ---------------- */
@@ -546,6 +552,8 @@ const clock = new THREE.Clock(); let fpsAcc = 0, fpsN = 0; const FAST = new URLS
 let spaceUp = [], bigMoon = null, moonHalo = null, introLights = []; const _sw = new THREE.Vector3();
 // one broken animation shouldn't freeze the frame: report it once and carry on
 const safe = (f, a, b) => { try { f(a, b); } catch (e) { if (!f._err) { f._err = 1; console.error(e); } } };
+// nothing is drawn while the loading screen covers the canvas: every frame there would make the GPU build shaders for a half-built scene, then build them again
+let drawOK = false;
 function loop() {
   requestAnimationFrame(loop);
   const rdt = clock.getDelta(), dt = Math.min(DTMAX, rdt), t = clock.elapsedTime;
@@ -563,6 +571,7 @@ function loop() {
   if (state === 'pool' && !busy) { motel.pool.swimmer.getWorldPosition(_sw); _sw.lerp(extView('pool').target, 0.6); cam.target.lerp(_sw, 1 - Math.exp(-dt * 1.2)); }
   if (motel && motel.spots) motel.spots.diner.show(state === 'diner');
   applyCamera(dt, t); updateLabels();
+  if (!drawOK) return;
   if (FX === 'none') renderer.render(active, camera);
   else { renderer.setRenderTarget(fxRT); renderer.render(active, camera); renderer.setRenderTarget(null); fxMat.uniforms.tDiffuse.value = fxRT.texture; fxMat.uniforms.time.value = t % 1000; renderer.render(fxScene, fxCam); }
   // adaptive resolution: drop quickly when frames run long, creep back up when there's headroom
@@ -578,60 +587,54 @@ function loop() {
 
 /* ---------------- boot ---------------- */
 async function fontsReady() { try { await Promise.race([Promise.all(['40px "Bebas Neue"', '40px "Special Elite"', '40px "Yellowtail"', '40px "Courier Prime"', 'bold 40px "Courier Prime"'].map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 3500))]); } catch (e) {} }
-let loadReal = 0;
-const prog = (p) => { loadReal = p; if (!$('#loader').classList.contains('tap') && !$('#loader').classList.contains('go')) $('#loadbar').style.transform = `scaleX(${p})`; };
-// phones: "tap to load". The tap asks for motion access (iPhone only allows that from a tap), then the bar shows the real progress; if loading already finished underneath, it just fills smoothly for a moment
-const loadTap = new Promise((done) => {
-  const L = $('#loader'); if (!L.classList.contains('tap')) return done();
-  // motion access was already allowed: no tap needed, just listen
-  L.addEventListener('gyrook', () => { gyro.asked = true; addEventListener('deviceorientation', onTilt); $('#loadbar').style.transform = `scaleX(${loadReal})`; done(); }, { once: true });
-  L.addEventListener('click', () => {
-    gyroAsk(); L.classList.replace('tap', 'go'); $('#loadcap').textContent = 'loading planetary simulation';
-    const bar = $('#loadbar'); let shown = 0, last = performance.now(), rate = null;
-    (function step(now) {
-      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = Math.max(last, now);
-      if (loadReal >= 1) { rate ??= Math.max(0.55, (1 - shown) / 1.4); shown = Math.min(1, shown + rate * dt); }
-      else shown += (Math.min(loadReal, 0.96) - shown) * Math.min(1, dt * 3);
-      bar.style.transform = `scaleX(${shown})`;
-      if (shown < 1) requestAnimationFrame(step); else setTimeout(done, 250);
-    })(last);
-  }, { once: true });
-});
+// the loading screen lives in index.html (window.MZL), so it's up before this file arrives. Here: say how far along things are, then yield a frame so the bar can move and a tap can land
+const prog = (p, to) => window.MZL?.set(p, to);
+const aFrame = () => new Promise((r) => { let d = 0; const f = () => { if (!d++) r(); }; requestAnimationFrame(() => setTimeout(f, 0)); setTimeout(f, 120); });
+// (only when 50ms or more have gone by since the last one: quick steps run straight through)
+let lastYield = 0;
+const tick = async () => { if (performance.now() - lastYield < 50) return; await aFrame(); if (window.MZL?.kick) { MZL.kick = false; await aFrame(); } lastYield = performance.now(); };
+// have the GPU build a scene's shaders ahead of its first frame. Where the browser can, that happens in the background while the rest loads
+const warm = (sc) => { try { return (renderer.compileAsync ? renderer.compileAsync(sc, camera) : Promise.resolve(renderer.compile(sc, camera))).catch(() => {}); } catch (e) { return Promise.resolve(); } };
 (async function boot() {
   seed(20220);
   useScene(ext, 0.9); setCam(extView('intro')); camera.fov = cam.fov; camera.updateProjectionMatrix();
   loop();
-  prog(0.08); await fontsReady(); await sleep(20);
+  prog(0.06, 0.1); await fontsReady(); await tick();
   logoTex = new THREE.TextureLoader().load('assets/logo.webp'); logoTex.colorSpace = THREE.SRGBColorSpace; logoTex.anisotropy = 8;
   introLogo.material.map = logoTex; introLogo.material.needsUpdate = true;
-  prog(0.13); const sp = buildSpace(ext, world); spaceUp = sp.up; bigMoon = sp.bigMoon; moonHalo = sp.moonHalo; bigMoon.material.opacity = 0; moonHalo.material.opacity = 0; introLights = sp.introLights; introLights.forEach((o) => (o.l.intensity = o.i)); await sleep(20);
-  prog(0.25); motel = buildMotel(world, { PROJECTS, ROOM_COLORS, KUR_HUES, logoTex });
-  hotspots.ext.push(...motel.hot); labelsDef = motel.labels; flickers = motel.flickers; doors = motel.doors; extUp.push(...motel.up); await sleep(20);
+  prog(0.1, 0.2); const sp = buildSpace(ext, world); spaceUp = sp.up; bigMoon = sp.bigMoon; moonHalo = sp.moonHalo; bigMoon.material.opacity = 0; moonHalo.material.opacity = 0; introLights = sp.introLights; introLights.forEach((o) => (o.l.intensity = o.i)); await tick();
+  prog(0.2, 0.36); motel = buildMotel(world, { PROJECTS, ROOM_COLORS, KUR_HUES, logoTex });
+  hotspots.ext.push(...motel.hot); labelsDef = motel.labels; flickers = motel.flickers; doors = motel.doors; extUp.push(...motel.up); await tick();
   labels = labelsDef.map((L) => { const el = document.createElement('div'); el.className = 'lbl'; el.style.setProperty('--c', L.color); el.innerHTML = `<i></i>${L.text}`; el.onclick = () => go(L.go); el.setAttribute('role', 'button'); el.tabIndex = 0; el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(L.go); } }; labelsEl.appendChild(el); return { ...L, el }; });
+  prog(0.36, 0.46);
+  // light and lean: a handful of local lights per scene, static geometry merged. (The random generator is put back where it was, so the rooms built next come out exactly as they always have)
+  { const s0 = seedAt(); trimLights(ext, 6); batchStatic(world, [...extUp, ...spaceUp, (t, dt) => updateFlickers(dt, t)], 'tdt', Object.values(doors).flatMap((d) => [d.hinge, d.voidM])); seed(s0); }
+  // the GPU starts on the exterior's shaders now, while the rooms get built. Two sets: as it's lit on arrival, and with the intro's key and rim lights dark (after check-in), so switching them off later costs nothing
+  const extWarm = warm(ext);
+  { const off = introLights.filter((o) => !(o.base > 0)); off.forEach((o) => (o.l.visible = false)); warm(ext); off.forEach((o) => (o.l.visible = true)); }
+  await tick();
   const ctx = { logoTex, tvVideo, envTex, KUR_HUES, sfx: (n, v) => Snd[n]?.(v) }; try { ctx.postcardTex = makePostcard(); } catch (e) { console.warn('postcard', e); }
-  prog(0.46); interiors.lobby = buildLobby(ctx); hotspots.lobby.push(...interiors.lobby.hot); interiors.lobby.place(portrait()); await sleep(20);
-  prog(0.49); interiors.hyodo = buildHyodo(ctx); await sleep(20);
-  prog(0.51); interiors.freddie = buildFreddie(ctx); await sleep(20);
-  prog(0.53); interiors.alien = buildAlien(ctx); await sleep(20);
-  prog(0.54); interiors.fmk = buildFmk(ctx); await sleep(20);
-  prog(0.56); interiors.kur = buildKur(ctx); await sleep(20);
-  prog(0.58); interiors.orchid = buildOrchid(ctx); await sleep(20);
-  prog(0.6); interiors.casino = buildCasino({ ...ctx, onSlotWin: () => { if (state === 'casino') Snd.slot(); }, onFret: (v) => Snd.fret(v) }); czBuild(); await sleep(20);
-  prog(0.64); interiors.parking = buildParking({ ...ctx, onCar: () => { if (state === 'landing') Snd.whoosh(2.6, 0.1); } }); await sleep(20);
-  prog(0.67); interiors.hall = buildHall({ ...ctx, PROJECTS, ROOM_COLORS }); hotspots.hall.push(...interiors.hall.hot); await sleep(20);
+  prog(0.46, 0.5); interiors.lobby = buildLobby(ctx); hotspots.lobby.push(...interiors.lobby.hot); interiors.lobby.place(portrait()); await tick();
+  prog(0.5, 0.52); interiors.hyodo = buildHyodo(ctx); await tick();
+  prog(0.52, 0.54); interiors.freddie = buildFreddie(ctx); await tick();
+  prog(0.54, 0.56); interiors.alien = buildAlien(ctx); await tick();
+  prog(0.56, 0.58); interiors.fmk = buildFmk(ctx); await tick();
+  prog(0.58, 0.6); interiors.kur = buildKur(ctx); await tick();
+  prog(0.6, 0.62); interiors.orchid = buildOrchid(ctx); await tick();
+  prog(0.62, 0.66); interiors.casino = buildCasino({ ...ctx, onSlotWin: () => { if (state === 'casino') Snd.slot(); }, onFret: (v) => Snd.fret(v) }); czBuild(); await tick();
+  prog(0.66, 0.69); interiors.parking = buildParking({ ...ctx, onCar: () => { if (state === 'landing') Snd.whoosh(2.6, 0.1); } }); await tick();
+  prog(0.69, 0.72); interiors.hall = buildHall({ ...ctx, PROJECTS, ROOM_COLORS }); hotspots.hall.push(...interiors.hall.hot); await tick();
   const fob = (id, cls) => { const p = PROJECTS[id]; return `<button class="fob ${cls}" data-go="${id}" style="--c:${p.css}${p.t ? ';--t:' + p.t : ''}"><b>${p.title}</b><span>${p.room}</span></button>`; };
   keysEl.innerHTML = `<div class="row">${['hyodo', 'orchid', 'kur'].map((id) => fob(id, 'big')).join('')}</div><div class="row">${['freddie', 'alien', 'fmk'].map((id) => fob(id, 'sm')).join('')}</div>`;
-  prog(0.69); await sleep(20);
-  // light and lean: a handful of local lights per scene, static geometry merged
-  trimLights(ext, 6); batchStatic(world, [...extUp, ...spaceUp, (t, dt) => updateFlickers(dt, t)], 'tdt', Object.values(doors).flatMap((d) => [d.hinge, d.voidM]));
-  // the intro's key and rim lights go dark after check-in; compile the exterior for that lighting now, so switching them off later costs nothing
-  { const off = introLights.filter((o) => !(o.base > 0)); off.forEach((o) => (o.l.visible = false)); try { renderer.compileAsync ? renderer.compileAsync(ext, camera).catch(() => {}) : renderer.compile(ext, camera); } catch (e) {} off.forEach((o) => (o.l.visible = true)); }
-  prog(0.79); await sleep(20);
-  for (const [k, I] of Object.entries(interiors)) { trimLights(I.scene, 4); batchStatic(I.scene, I.up, 'dtt', k === 'hall' ? Object.values(I.doors).flatMap((d) => d.pivots) : I.dyn || []); }
-  prog(0.89); await sleep(20);
-  try { for (const I of Object.values(interiors)) renderer.compile(I.scene, camera); renderer.compile(ext, camera); } catch (e) {}
-  prog(1); await sleep(150);
-  await loadTap;
+  prog(0.72, 0.86); await tick();
+  for (const [k, I] of Object.entries(interiors)) { trimLights(I.scene, 4); batchStatic(I.scene, I.up, 'dtt', k === 'hall' ? Object.values(I.doors).flatMap((d) => d.pivots) : I.dyn || []); warm(I.scene); await tick(); }
+  prog(0.86, 0.97); await tick();
+  await Promise.race([extWarm, sleep(20000)]);
+  // the lobby's postcard gets its picture, then a real frame or two is drawn under the loading screen: textures and geometry go up to the GPU here, not in the first second of the intro
+  try { ctx.postcardTex?.develop?.(); } catch (e) { console.warn('postcard', e); }
+  drawOK = true; await aFrame(); await aFrame(); drawOK = false;
+  await new Promise((r) => (window.MZL ? MZL.end(r) : r()));
+  drawOK = true;
   beginIntro();
 })();
 // the opening is silent; the first tap anywhere (usually Check in) wakes the space drone
@@ -660,5 +663,5 @@ if (dbgBtn) {
   ['exterior', 'lobby', 'tv', 'board', 'landing', 'pool', 'casino', 'projects', 'kur', 'hyodo', 'orchid', 'freddie', 'alien', 'fmk'].forEach((n) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { if (state === 'intro') checkIn(); else go(n); }; j.appendChild(b); });
   [['look: classic', 'classic'], ['look: video', 'video'], ['look: mix', 'mix']].forEach(([lbl, v]) => { const b = document.createElement('button'); b.textContent = lbl + (LOOK === v ? ' ✓' : ''); b.className = 'fx'; b.onclick = () => { try { localStorage.setItem('mz_look', v); } catch (e) {} const u = new URL(location.href); u.searchParams.delete('look'); location.href = u.toString(); }; j.appendChild(b); });
   [['filter: off', 'none'], ['vhs (very subtle)', 'vhs'], ['pixel (very subtle)', 'pixel'], ['film', 'film']].forEach(([lbl, m]) => { const b = document.createElement('button'); b.textContent = lbl; b.className = 'fx'; b.onclick = () => setFX(m); j.appendChild(b); });
-  window.__mz = { go, stepExt: (n, dt = 0.05) => { let t = clock.elapsedTime; for (let i = 0; i < n; i++) { t += dt; extUp.forEach((f) => f(t, dt)); } }, get motel() { return motel; }, get state() { return state; }, get busy() { return busy; }, checkIn, renderer, camera, cam, Snd, beginIntro, setFX, get doors() { return doors; }, interiors, extView, setCam, useScene, ext, hallView, swing };
+  window.__mz = { gyro, go, stepExt: (n, dt = 0.05) => { let t = clock.elapsedTime; for (let i = 0; i < n; i++) { t += dt; extUp.forEach((f) => f(t, dt)); } }, get motel() { return motel; }, get state() { return state; }, get busy() { return busy; }, checkIn, renderer, camera, cam, Snd, beginIntro, setFX, get doors() { return doors; }, interiors, extView, setCam, useScene, ext, hallView, swing };
 }

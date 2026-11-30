@@ -15,6 +15,7 @@ export const VPOOL = LOOK === 'video'; // the pool only goes video in the full v
 /* ---------------- random / math ---------------- */
 let _a = 20220;
 export function seed(n) { _a = n | 0; }
+export const seedAt = () => _a;
 export function rnd() { _a |= 0; _a = (_a + 0x6d2b79f5) | 0; let t = Math.imul(_a ^ (_a >>> 15), 1 | _a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 export const R = (a = 0, b = 1) => a + (b - a) * rnd();
 export const RI = (a, b) => Math.floor(R(a, b + 1));
@@ -74,12 +75,14 @@ export function neonText(g, text, x, y, font, col, blur = 18, align = 'center') 
 // grayscale height canvas -> tangent-space normal map canvas
 export function heightToNormal(hc, strength = 2) {
   const w = hc.width, h = hc.height, src = hc.getContext('2d').getImageData(0, 0, w, h).data;
-  const [c, o] = cnv(w, h); const out = o.createImageData(w, h), d = out.data;
-  const H = (x, y) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const dx = (H(x + 1, y) - H(x - 1, y)) * strength, dy = (H(x, y + 1) - H(x, y - 1)) * strength;
-    const nx = -dx, ny = dy, nz = 1, l = Math.hypot(nx, ny, nz), i = (y * w + x) * 4;
-    d[i] = (nx / l * 0.5 + 0.5) * 255; d[i + 1] = (ny / l * 0.5 + 0.5) * 255; d[i + 2] = (nz / l * 0.5 + 0.5) * 255; d[i + 3] = 255;
+  const [c, o] = cnv(w, h); const out = o.createImageData(w, h), d = out.data, k = strength / 255;
+  for (let y = 0; y < h; y++) {
+    const r = y * w * 4, ru = (y === 0 ? h - 1 : y - 1) * w * 4, rd = (y === h - 1 ? 0 : y + 1) * w * 4;
+    for (let x = 0; x < w; x++) {
+      const x4 = x * 4, xl = (x === 0 ? w - 1 : x - 1) * 4, xr = (x === w - 1 ? 0 : x + 1) * 4, i = r + x4;
+      const nx = (src[r + xl] - src[r + xr]) * k, ny = (src[rd + x4] - src[ru + x4]) * k, s = 127.5 / Math.sqrt(nx * nx + ny * ny + 1);
+      d[i] = nx * s + 127.5; d[i + 1] = ny * s + 127.5; d[i + 2] = s + 127.5; d[i + 3] = 255;
+    }
   }
   o.putImageData(out, 0, 0); return c;
 }
