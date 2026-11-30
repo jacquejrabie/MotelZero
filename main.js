@@ -35,15 +35,16 @@ const KUR_HUES = [0xffb347, 0x2fd6c4, 0xd94a8c, 0xe8d24a, 0x5f74ff, 0xff7a4a, 0x
 // built to run smoothly on anything: one render straight to the screen (no post passes, no shadow maps),
 // resolution capped and adapted to the frame rate. Vignette and film grain are CSS overlays.
 const renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: !LOW, powerPreference: 'high-performance', stencil: false });
-// resolution follows the device: everyone starts modest, fast screens climb toward full retina, slow ones drop. A pixel budget keeps big monitors sane.
-const PR_HARD = Math.min(devicePixelRatio || 1, 2), PR_MIN = 0.6; let prCeil = PR_HARD;
-const prCap = () => Math.max(PR_MIN, Math.min(prCeil, Math.sqrt((LOW ? 2.8e6 : 4.2e6) / Math.max(1, innerWidth * innerHeight))));
-let pr = Math.min(prCap(), LOW ? 1 : 1.25);
+// resolution follows the device: fast screens climb toward full retina, slow ones drop. A pixel budget keeps big monitors sane.
+// Phones start at one and a half times their CSS size and never go below 0.9: under that, the writing on signs and boards can't be read. A slightly lower frame rate is the better trade
+const PR_HARD = Math.min(devicePixelRatio || 1, 2), PR_MIN = LOW ? 0.9 : 0.75; let prCeil = PR_HARD;
+const prCap = () => Math.max(PR_MIN, Math.min(prCeil, Math.sqrt((LOW ? 3.4e6 : 4.2e6) / Math.max(1, innerWidth * innerHeight))));
+let pr = Math.min(prCap(), LOW ? 1.5 : 1.25);
 renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = false;
-setAniso(Math.min(4, renderer.capabilities.getMaxAnisotropy()));
+setAniso(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
 const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.08, 7000);
 const envTex = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 // keep only the strongest few local lights per scene: every extra light costs every pixel
@@ -574,13 +575,13 @@ function loop() {
   if (!drawOK) return;
   if (FX === 'none') renderer.render(active, camera);
   else { renderer.setRenderTarget(fxRT); renderer.render(active, camera); renderer.setRenderTarget(null); fxMat.uniforms.tDiffuse.value = fxRT.texture; fxMat.uniforms.time.value = t % 1000; renderer.render(fxScene, fxCam); }
-  // adaptive resolution: drop quickly when frames run long, creep back up when there's headroom
+  // adaptive resolution: drop when frames run clearly long (under 38 a second), climb back up when there's headroom
   if (!FAST && !document.hidden && !busy) { perfT += rdt; perfN++; perfMax = Math.max(perfMax, rdt); if (perfT > 1.0) { const fps = perfN / perfT, stall = perfMax > 0.2; perfT = 0; perfN = 0; perfMax = 0;
     if (!stall) {
       // a level that ran slow becomes the ceiling, so it never climbs back into it (no see-sawing)
-      if (fps < 44 && pr > PR_MIN) { prCeil = Math.max(PR_MIN, pr - 0.05); setPR(Math.max(PR_MIN, pr - (fps < 28 ? 0.25 : 0.12))); perfStage = 0; }
+      if (fps < 38 && pr > PR_MIN) { prCeil = Math.max(PR_MIN, pr - 0.05); setPR(Math.max(PR_MIN, pr - (fps < 24 ? 0.25 : 0.12))); perfStage = 0; }
       else if (fps > 100 && pr < prCap()) setPR(Math.min(prCap(), pr + 0.2));
-      else if (fps > 57) { if (++perfStage >= 3 && pr < prCap()) { setPR(Math.min(prCap(), pr + 0.1)); perfStage = 0; } } else perfStage = 0;
+      else if (fps > 56) { if (++perfStage >= 2 && pr < prCap()) { setPR(Math.min(prCap(), pr + 0.15)); perfStage = 0; } } else perfStage = 0;
     } } }
   fpsAcc += rdt; fpsN++; if (fpsAcc > 0.5) { const el = document.getElementById('fps'); if (el) el.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${state} · calls ${renderer.info.render.calls} · tris ${(renderer.info.render.triangles / 1000) | 0}k`; fpsAcc = 0; fpsN = 0; }
 }
