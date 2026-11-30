@@ -361,7 +361,7 @@ async function go(to) {
   if (SPOTS.includes(to)) {
     // close-ups on the ground floor: look in the diner window, watch the machines go
     if (state === 'landing' || state === 'pool') await flyTo(extView('exterior'), 0.9);
-    panTarget = 0; state = to; Snd.mix('exterior'); hud(); if (to === 'diner') { motel.spots.diner.show(true); motel.spots.diner.wake(); } await flyTo(extView(to), 1.7, 0.8); setHash(''); busy = false;
+    panTarget = 0; state = to; Snd.mix('exterior'); hud(); if (to === 'diner') { motel.spots.diner.show(true); motel.spots.diner.wake(); } await flyTo(extView(to), 1.7, 0.8); setHash(to); busy = false;
     const fx = pendingFx; pendingFx = null; if (fx && SPOT_FX[fx]) setTimeout(() => { if (state === to) SPOT_FX[fx](); }, 250); return;
   }
   if (to === 'pool') {
@@ -501,6 +501,12 @@ function makePostcard() {
 
 /* ---------------- input ---------------- */
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let down = null, lastPick = 0; const canvasEl = renderer.domElement;
+// Phones throw the 3D context away when a tab sits in the background for long, and nothing can be drawn after that. Start over when it happens (the address remembers the room); not more than once in half a minute, so a device that keeps losing it doesn't loop
+canvasEl.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  const again = () => { try { const k = 'mzLost', last = +sessionStorage.getItem(k) || 0; if (Date.now() - last < 30000) return; sessionStorage.setItem(k, Date.now()); } catch (err) {} location.reload(); };
+  if (document.hidden) document.addEventListener('visibilitychange', () => { if (!document.hidden) again(); }, { once: true }); else setTimeout(again, 600);
+});
 function pickAt(cx, cy) { ndc.set((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); const list = state === 'exterior' || state === 'pool' || SPOTS.includes(state) ? hotspots.ext : state === 'lobby' || state === 'tv' || state === 'board' ? hotspots.lobby : state === 'projects' ? hotspots.hall : []; if (!list.length) return null; const hits = ray.intersectObjects(list, false); let hit = hits[0]; if (hit && SPOTS.includes(state)) { const f = hits.find((h) => h.object.userData.fx && h.object.userData.go === state); if (f) hit = f; } return hit ? hit.object : null; }
 canvasEl.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, pan: panTarget }; canvasEl.setPointerCapture?.(e.pointerId); });
 canvasEl.addEventListener('pointermove', (e) => {
@@ -535,7 +541,7 @@ async function checkIn() {
   tween(4.4, () => Snd.approach(clamp(Math.log(D0 / Math.max(D1, cam.pos.distanceTo(xv.target))) / Math.log(D0 / D1), 0, 1)), (k) => k);
   await flyTo(xv, 4.4, 34); Snd.approach(1); Snd.mix('exterior');
   introLogo.visible = false; introLights.forEach((o) => { if (!(o.base > 0)) o.l.visible = false; }); state = 'exterior'; busy = false; hud();
-  const h = (location.hash || '').slice(1); if (h && (PROJECTS[h] || ['lobby', 'landing', 'projects', 'pool', 'about', 'contact', 'board', 'casino'].includes(h))) go(h);
+  const h = (location.hash || '').slice(1); if (h && (PROJECTS[h] || ['lobby', 'landing', 'projects', 'pool', 'about', 'contact', 'board', 'tv', 'casino', ...SPOTS].includes(h))) go(h); else if (h) setHash('');
 }
 $('#checkin').onclick = checkIn;
 
@@ -589,7 +595,7 @@ function loop() {
 /* ---------------- boot ---------------- */
 async function fontsReady() { try { await Promise.race([Promise.all(['40px "Bebas Neue"', '40px "Special Elite"', '40px "Yellowtail"', '40px "Courier Prime"', 'bold 40px "Courier Prime"'].map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 3500))]); } catch (e) {} }
 // the loading screen lives in index.html (window.MZL), so it's up before this file arrives. Here: say how far along things are, then yield a frame so the bar can move and a tap can land
-const prog = (p, to) => window.MZL?.set(p, to);
+const prog = (p) => window.MZL?.set(p);
 const aFrame = () => new Promise((r) => { let d = 0; const f = () => { if (!d++) r(); }; requestAnimationFrame(() => setTimeout(f, 0)); setTimeout(f, 120); });
 // (only when 50ms or more have gone by since the last one: quick steps run straight through)
 let lastYield = 0;

@@ -194,7 +194,7 @@ export function buildSpace(scene, world) {
       g.clearRect(px(RAMP.x0), px(RAMP.z0), px(RAMP.x1) - px(RAMP.x0), px(RAMP.z1) - px(RAMP.z0));
       for (let i = 0; i < 14; i++) blotch(g, px(R(-26, 32)), px(R(-4, 12)), R(90, 240), 'rgba(140,70,220,A)', R(0.06, 0.16));
     });
-    if (LOW) ['map', 'normalMap'].forEach((k) => { const tx = t[k]; if (tx && tx.image && tx.image.width > 1024) { tx.image = half(tx.image); tx.needsUpdate = true; } }); // phones: a quarter of the memory, same look
+    if (LOW) ['map', 'normalMap'].forEach((k) => { const tx = t[k]; if (tx && tx.image && tx.image.width > 1024) { const big = tx.image; tx.image = half(big); tx.needsUpdate = true; big.width = big.height = 0; } }); // phones: a quarter of the memory, same look
     const top = new THREE.Mesh(new THREE.CircleGeometry(RAD, 128).rotateX(-Math.PI / 2), texMat(t, { roughness: 1, metalness: 0.04, alphaTest: 0.5 }));
     top.receiveShadow = true; top.userData.noCast = true; world.add(top);
     const curbT = concreteTex('#8a847c', [60, 1], 1, 0.7, 256);

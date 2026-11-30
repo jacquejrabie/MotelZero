@@ -72,7 +72,7 @@ export function neonText(g, text, x, y, font, col, blur = 18, align = 'center') 
   g.shadowBlur = 0; g.shadowColor = 'transparent'; g.fillStyle = 'rgba(255,255,255,.93)'; g.fillText(text, x, y);
   g.lineWidth = Math.max(1, blur * 0.09); g.strokeStyle = col; g.globalAlpha = 0.9; g.strokeText(text, x, y); g.globalAlpha = 1;
 }
-// grayscale height canvas -> tangent-space normal map canvas
+// grayscale height canvas -> tangent-space normal map canvas. The height canvas is finished with after this, so its memory is handed back straight away (phones are slow to reclaim canvases on their own)
 export function heightToNormal(hc, strength = 2) {
   const w = hc.width, h = hc.height, src = hc.getContext('2d').getImageData(0, 0, w, h).data;
   const [c, o] = cnv(w, h); const out = o.createImageData(w, h), d = out.data, k = strength / 255;
@@ -84,7 +84,7 @@ export function heightToNormal(hc, strength = 2) {
       d[i] = nx * s + 127.5; d[i + 1] = ny * s + 127.5; d[i + 2] = s + 127.5; d[i + 3] = 255;
     }
   }
-  o.putImageData(out, 0, 0); return c;
+  o.putImageData(out, 0, 0); hc.width = hc.height = 0; return c;
 }
 function hnoise(hg, w, h, n, amp = 0.35, rmin = 0.5, rmax = 2.4) { for (let i = 0; i < n; i++) { hg.globalAlpha = R(0.1, amp); hg.fillStyle = rnd() < 0.5 ? '#fff' : '#000'; hg.beginPath(); hg.arc(R(0, w), R(0, h), R(rmin, rmax), 0, 7); hg.fill(); } hg.globalAlpha = 1; }
 

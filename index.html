@@ -42,7 +42,7 @@
 <style>
   :root { --sans:'Helvetica Neue', Helvetica, Arial, sans-serif; --paper:#efe6cf; --ink:#2a2420; --red:#a3262e; --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px); --safe-l:env(safe-area-inset-left,0px); --safe-r:env(safe-area-inset-right,0px); }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body { margin:0; height:100%; background:#06050c; overflow:hidden; color:#f1e8d4; font-family:var(--sans); touch-action:manipulation; } /* manipulation: no double-tap zoom when tapping fast */
+  html,body { margin:0; height:100%; background:#06050c; overflow:hidden; color:#f1e8d4; font-family:var(--sans); touch-action:manipulation; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; overscroll-behavior:none; } /* manipulation: no double-tap zoom when tapping fast */
   #c { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
   #fade { position:fixed; inset:0; background:#000; opacity:0; pointer-events:none; transition:opacity .38s ease; z-index:20; }
   #fade.on { opacity:1; }
@@ -55,7 +55,9 @@
   #loader.tap { cursor:pointer; }
   #loader.tap #loadbox { animation:loadin .3s .5s both; }
   @keyframes loadin { from { opacity:0; } to { opacity:1; } }
-  #loader.tap #loadtrack { visibility:hidden; }
+  #loader.tap #loadtrack, #loader.err #loadtrack { visibility:hidden; }
+  #loader.err { cursor:pointer; }
+  #loader.err #loadbox { animation:none; opacity:1; }
   #loadtrack { align-self:stretch; height:2px; background:rgba(169,184,255,.14); overflow:hidden; }
   #loadbar { height:100%; width:100%; background:#a9b8ff; box-shadow:0 0 8px rgba(110,130,255,.8); transform:scaleX(0); transform-origin:left; will-change:transform; }
   #loadcap { font:600 clamp(10px, 1vw, 13px)/1 var(--sans); letter-spacing:.26em; padding-left:.26em; text-transform:uppercase; color:#b99bff; white-space:nowrap; margin-top:16px; text-shadow:0 0 8px rgba(160,110,255,.75), 0 0 20px rgba(140,80,255,.4); }
@@ -115,7 +117,7 @@
   .paper a.btn, .paper button.btn { display:inline-flex; align-items:center; gap:8px; margin-top:6px; font:700 11px/1 var(--sans); letter-spacing:.16em; text-transform:uppercase;
     color:var(--paper); background:var(--ink); padding:11px 14px; text-decoration:none; border:0; cursor:pointer; }
   .paper a.btn:hover, .paper button.btn:hover { background:var(--red); }
-  .paper .mail { font:500 13px/1.4 var(--sans); margin-top:10px; word-break:break-all; user-select:all; }
+  .paper .mail { font:500 13px/1.4 var(--sans); margin-top:10px; word-break:break-all; -webkit-user-select:all; user-select:all; }
   .collapse { position:absolute; right:8px; top:8px; width:28px; height:28px; border:0; background:transparent; color:inherit; font:400 20px/1 var(--sans); cursor:pointer; opacity:.55; }
   .collapse:hover { opacity:1; }
   .hanger { padding-top:64px; border-radius:6px 6px 2px 2px; background:var(--hc,#efe6cf); color:var(--ht,#2a2420);
@@ -230,15 +232,15 @@
     #toast { font-size:16px; padding:13px 20px; }
   }
 </style>
-<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/", "./kit.js": "./kit.js?v=c317aedc", "./space.js": "./space.js?v=c317aedc", "./motel.js": "./motel.js?v=c317aedc", "./rooms.js": "./rooms.js?v=c317aedc", "./audio.js": "./audio.js?v=c317aedc" } }</script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js">
-<link rel="modulepreload" href="main.js">
-<link rel="modulepreload" href="kit.js">
-<link rel="modulepreload" href="motel.js">
-<link rel="modulepreload" href="rooms.js">
-<link rel="modulepreload" href="space.js">
-<link rel="modulepreload" href="audio.js">
+<link rel="modulepreload" href="main.js?v=c317aedc">
+<link rel="modulepreload" href="kit.js?v=c317aedc">
+<link rel="modulepreload" href="motel.js?v=c317aedc">
+<link rel="modulepreload" href="rooms.js?v=c317aedc">
+<link rel="modulepreload" href="space.js?v=c317aedc">
+<link rel="modulepreload" href="audio.js?v=c317aedc">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/geometries/RoundedBoxGeometry.js">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js">
@@ -252,24 +254,37 @@
 <script>
   // The loading screen runs from here, so it works from the first moment, before the big scripts have arrived. main.js reports in through window.MZL
   (function () {
-    var l = document.getElementById('loader'), bar = document.getElementById('loadbar'), cap = document.getElementById('loadcap'), D = window.DeviceOrientationEvent;
-    var S = window.MZL = { to: 0.05, tap: false, need: false, fin: false, cb: null };
-    // the bar's movement is handed to the browser's compositor, so it keeps gliding while the page is busy building
-    function glide(v, s) { bar.style.transition = s ? 'transform ' + s + 's cubic-bezier(.3,.55,.35,1)' : 'none'; bar.style.transform = 'scaleX(' + v + ')'; }
+    var l = document.getElementById('loader'), bar = document.getElementById('loadbar'), cap = document.getElementById('loadcap'), D = window.DeviceOrientationEvent, t0 = performance.now();
+    var S = window.MZL = { p: 0, tap: false, need: false, fin: false, cb: null };
+    // the bar's pace comes from how long loading took on this device last time (a guess, the first time)
+    var est = 6; try { est = Math.min(20, Math.max(1.2, parseFloat(localStorage.getItem('mzLoad')) || 6)); } catch (e) {}
+    // The bar is one long glide, handed to the browser's compositor, so it stays smooth while the page is busy building. It changes course once, to finish
+    function glide(v, s, ease) { bar.style.transition = s ? 'transform ' + s + 's ' + (ease || 'cubic-bezier(.3,.4,.4,1)') : 'none'; bar.style.transform = 'scaleX(' + v + ')'; }
+    function at() { var m = /matrix\(([^,]+)/.exec(getComputedStyle(bar).transform); return m ? parseFloat(m[1]) || 0 : 0; }
+    function cruise(left) { glide(0, 0); bar.offsetWidth; glide(0.9, Math.max(1.2, left) * 1.35); }
+    // (if loading outlasts the glide, it creeps on very slowly, so it never sits dead still)
+    bar.addEventListener('transitionend', function () { if (!S.fin && !S.tap && at() < 0.95) glide(0.97, 60, 'linear'); });
     function done() { if (S.asking) { S.pend = true; return; } var f = S.cb; S.cb = null; if (f) f(); }
-    function finish(s) { glide(1, s); setTimeout(done, s * 1000 + 120); }
-    // main.js: loading has reached p and is on its way to `to`
-    S.set = function (p, to) { S.to = Math.max(p, to || p); if (!S.tap && !S.fin) glide(S.to, 2.4); };
+    function finish(s) { s = s || 0.25 + 0.5 * (1 - at()); glide(1, s, 'cubic-bezier(.4,0,.3,1)'); setTimeout(done, s * 1000 + 120); }
+    // main.js: how far along loading is
+    S.set = function (p) { S.p = p; };
     // main.js: everything is loaded. cb runs once the bar has filled (on iPhones, once the screen has been tapped too)
-    S.end = function (cb) { S.fin = true; S.cb = cb; if (!S.tap) finish(0.35); };
+    S.end = function (cb) {
+      S.fin = true; S.cb = cb;
+      if (S.err) { S.err = false; l.classList.remove('err'); cap.textContent = S.tap ? 'tap to load' : 'loading planetary simulation'; }
+      try { if (!S.hid) localStorage.setItem('mzLoad', ((performance.now() - t0) / 1000).toFixed(1)); } catch (e) {}
+      if (!S.tap) finish();
+    };
+    document.addEventListener('visibilitychange', function () { if (document.hidden) S.hid = true; });
     function grant() { S.granted = true; if (S.ongrant) S.ongrant(); }
     // from "tap to load" to the bar. If everything finished loading while it waited, the bar fills over a second and a half, for show
-    function start() { if (!S.tap) return; S.tap = false; S.kick = true; l.classList.remove('tap'); cap.textContent = 'loading planetary simulation'; glide(0, 0); bar.offsetWidth; if (S.fin) finish(1.5); else glide(S.to, 1.2); }
+    function start() { if (!S.tap) return; S.tap = false; S.kick = true; l.classList.remove('tap'); cap.textContent = 'loading planetary simulation'; if (S.fin) { glide(0, 0); bar.offsetWidth; finish(1.5); } else cruise(est * (1 - S.p)); }
     // iPhones only hand out motion access from a tap, so they start on "tap to load" and are asked here, over the dark screen, not later over the menu.
     // Phones that don't need asking (Android), and iPhones that already said yes, go straight to the bar
     if (matchMedia('(pointer: coarse)').matches && !/[?&](fast|auto)\b/.test(location.search) && D && typeof D.requestPermission === 'function') {
       S.need = S.tap = true; l.classList.add('tap'); cap.textContent = 'tap to load';
       l.addEventListener('click', function () {
+        if (S.err) { location.reload(); return; }
         if (!S.tap) return;
         // the loading screen stays up until the question is answered (or 15 seconds pass), so the motel never appears behind the pop-up
         var answered = function () { if (!S.asking) return; S.asking = false; if (S.pend) { S.pend = false; done(); } };
@@ -281,8 +296,14 @@
       addEventListener('deviceorientation', function h(e) { if (e.beta != null) { removeEventListener('deviceorientation', h); yes(); } });
       try { D.requestPermission().then(function (r) { if (r === 'granted') yes(); }, function () {}); } catch (e) {}
       // ("tap to load" waits half a second before fading in, see the styles: time to find that out, so it doesn't flash up and vanish)
-    } else glide(S.to, 3);
+    } else { cruise(est); l.addEventListener('click', function () { if (S.err) location.reload(); }); }
     l.classList.add('on');
+    // if the site can't start (no 3D on this device, a script that never arrived), say so and let a tap try again, not sit on the bar forever
+    function fail() { if (S.fin || S.err) return; S.err = true; l.classList.add('err'); cap.textContent = "couldn't load · tap to retry"; }
+    function soon() { setTimeout(fail, 4000); }
+    addEventListener('error', function (e) { var t = e.target; if (S.fin || (t && t !== window && !/^(SCRIPT|LINK)$/.test(t.tagName || ''))) return; soon(); }, true);
+    addEventListener('unhandledrejection', function () { if (!S.fin) soon(); });
+    setTimeout(fail, 60000);
   })();
 </script>
 
@@ -322,6 +343,6 @@
 <!--/DEBUG-->
 
 <noscript><div style="position:fixed;inset:0;display:grid;place-items:center;text-align:center;font:16px/1.6 Helvetica,Arial,sans-serif;color:#f1e8d4;background:#06050c;padding:24px">Motel Zero is an independent film studio.<br>This site needs JavaScript. Say hi: <a style="color:#e9b54d" href="mailto:bookmotelzero@gmail.com">bookmotelzero@gmail.com</a></div></noscript>
-<script type="module" src="main.js"></script>
+<script type="module" src="main.js?v=c317aedc"></script>
 </body>
 </html>
